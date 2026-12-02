@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>SPROUT &amp; CO. — a 30-day gardening sprint</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { height:100%; background:#0d1f10; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; }
+  #wrap { display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; gap:10px; padding:10px; }
+  canvas { border:2px solid #3f7a3a; border-radius:12px; box-shadow:0 0 30px rgba(90,200,90,.22); touch-action:none; max-width:96vw; max-height:88vh; cursor:pointer; }
+  #hint { color:#7fae7a; font-size:12.5px; letter-spacing:.06em; text-align:center; }
+  #hint span { color:#cfe8c0; }
+  body.shot { background:#000; }
+  body.shot #wrap { padding:0; gap:0; justify-content:flex-start; align-items:flex-start; }
+  body.shot canvas { border:none; border-radius:0; box-shadow:none; max-width:none; max-height:none; }
+  body.shot #hint { display:none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1024" height="640"></canvas>
+  <div id="hint"><span>Pick a seed</span>, click a bed to plant · click a thirsty plant to <span>water</span> · click a ripe plant to <span>harvest</span> · swat weeds &amp; crows · chain harvests for bonuses · <span>M</span> mutes</div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
