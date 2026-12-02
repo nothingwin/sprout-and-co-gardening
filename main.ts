@@ -12,7 +12,7 @@
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,13 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+// SPROUT & CO. cannot hand in a game it does not have: stop at once with a plain message instead of
+// copying nothing and leaving the dossier refusals to speak for a missing folder.
+if (!existsSync(join(here, 'game'))) {
+  console.error('main.ts: game/ is missing beside main.ts — there is no game to hand in.');
+  process.exit(1);
+}
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
@@ -49,6 +56,96 @@ try {
   // grader keeps a run's output from you, so a local run (above) is where you read this before you submit.
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
+}
+
+// ---- build info: SPROUT & CO.'s own manifest, measured from the real files at run time ----
+
+/**
+ * Walks `dir` and totals what is actually there: how many plain files it holds and their combined size in
+ * bytes. Directories are descended into; links and special files are skipped, matching how the dossier
+ * itself treats the game tree. Returns zeroes for a directory that cannot be read.
+ */
+function collectTreeStats(dir: string): { files: number; bytes: number } {
+  let files = 0;
+  let bytes = 0;
+  const stack = [dir];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) stack.push(path);
+      else if (entry.isFile()) {
+        files++;
+        bytes += lstatSync(path).size;
+      }
+    }
+  }
+  return { files, bytes };
+}
+
+/** The screenshot file names beside this entrypoint, in the name order the dossier reads them (cover first). */
+function listScreenshots(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isFile() && !e.name.startsWith('.'))
+      .map((e) => e.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Every JavaScript module under `dir`, by path relative to it: its size in bytes and its line count,
+ * read from the file itself. Sorted by path so the manifest is stable from run to run.
+ */
+function moduleBreakdown(dir: string): { path: string; bytes: number; lines: number }[] {
+  const modules: { path: string; bytes: number; lines: number }[] = [];
+  const stack: { abs: string; rel: string }[] = [{ abs: dir, rel: '' }];
+  while (stack.length > 0) {
+    const { abs, rel } = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(abs, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const childRel = rel === '' ? entry.name : `${rel}/${entry.name}`;
+      const childAbs = join(abs, entry.name);
+      if (entry.isDirectory()) stack.push({ abs: childAbs, rel: childRel });
+      else if (entry.isFile() && entry.name.endsWith('.js')) {
+        const text = readFileSync(childAbs, 'utf8');
+        const lines = text === '' ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+        modules.push({ path: childRel, bytes: lstatSync(childAbs).size, lines });
+      }
+    }
+  }
+  return modules.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+// A second, smaller hand-in beside dossier.json: what this build is, in numbers taken from the files
+// themselves rather than written down anywhere, so it can never drift from the game it ships with.
+if (process.exitCode !== 1) {
+  const gameStats = collectTreeStats(join(here, 'game'));
+  const modules = moduleBreakdown(join(here, 'game'));
+  const buildInfo = {
+    game: 'SPROUT & CO.',
+    competition: 'best-gardening-game-20261201-2200',
+    game_files: gameStats.files,
+    game_bytes: gameStats.bytes,
+    screenshots: listScreenshots(join(here, 'screenshots')),
+    modules,
+    module_lines: modules.reduce((sum, m) => sum + m.lines, 0),
+  };
+  writeFileSync(join(out, 'build-info.json'), JSON.stringify(buildInfo, null, 2) + '\n');
+  console.log(`build-info.json: ${buildInfo.game_files} game files, ${buildInfo.game_bytes} bytes, ${buildInfo.screenshots.length} screenshots, ${modules.length} JS modules, ${buildInfo.module_lines} module lines`);
 }
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
